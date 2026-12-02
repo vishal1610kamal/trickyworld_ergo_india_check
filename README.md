@@ -1,6 +1,6 @@
 # ergo-india-check: where do your Amazon Ergo requests from India actually run?
 
-Amazon released Ergo, its first open-weights model, on 1 December 2026. You can call it on Amazon Bedrock from both
+Amazon released Ergo, an open-weights model for coding and agent work, on 1 December 2026. You can call it on Amazon Bedrock from both
 Indian AWS Regions, Mumbai (`ap-south-1`) and Hyderabad (`ap-south-2`). But the Bedrock model card puts a tick in only
 one column for them: **Global**. There is no In-Region option and no India geography for Ergo. The US geography profile
 is only for callers in US Regions.
