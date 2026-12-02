@@ -22,7 +22,16 @@ PAID = os.environ.get("ERGOCHECK_PAID") == "1"
 class LiveDocs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.mumbai = {r["model"]: r for r in routes.survey("ap-south-1")}
+        cls.rows = routes.survey("ap-south-1", today="2026-12-02")
+        cls.mumbai = {r["model"]: r for r in cls.rows}
+
+    def test_mumbai_totals_the_article_states(self):
+        listed = [r["verdict"] for r in self.rows if r["listed"]]
+        self.assertEqual({v: listed.count(v) for v in set(listed)},
+                         {"STAYS IN INDIA": 48, "CHECK GEO": 1, "LEAVES INDIA": 30, "ENDED": 6})
+
+    def test_no_table_on_the_page_is_unexplained(self):
+        self.assertEqual([r["model"] for r in self.rows if r["verdict"] == "CHECK NOTE"], [])
 
     def test_ergo_is_global_only_from_mumbai(self):
         ergo = next(r for name, r in self.mumbai.items() if "Ergo" in name)

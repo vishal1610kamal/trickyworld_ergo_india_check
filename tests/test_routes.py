@@ -16,8 +16,9 @@ class ParseCompat(unittest.TestCase):
         self.models = {m["model"]: m for m in routes.parse_compat(read("models-region-compatibility.md"))}
 
     def test_models_and_providers(self):
-        self.assertEqual(sorted(self.models), ["Desi Geo-2", "Example Labs Wide-1", "Local Small-4", "No Card-6",
-                                               "Old Timer-5", "Pan Asia-3"])
+        self.assertEqual(sorted(self.models), [
+            "Ask-10", "Desi Geo-2", "Double-11", "Example Labs Wide-1", "Local Small-4", "No Card-6", "Old Timer-5",
+            "Pan Asia-3", "Reel-9 (example.reel-9-v1:1)", "Retired-8", "Sunset-7"])
         self.assertEqual(self.models["Desi Geo-2"]["provider"], "Example Labs")
         self.assertEqual(self.models["Pan Asia-3"]["provider"], "Other Example Corp")
         self.assertEqual(self.models["Pan Asia-3"]["card"], "model-card-example-pan-asia-3.html")
@@ -42,7 +43,38 @@ class ParseCompat(unittest.TestCase):
 
     def test_free_text_cell_is_a_note(self):
         o = self.models["Old Timer-5"]["regions"]["ap-south-1"][0]
-        self.assertEqual((o["state"], o["note"]), ("note", "Legacy (EOL: 2026-11-26)"))
+        self.assertEqual((o["state"], o["note"], o["eol"]), ("note", "Legacy (EOL: 2026-11-26)", "2026-11-26"))
+        o = self.models["Sunset-7"]["regions"]["ap-south-1"][2]
+        self.assertEqual((o["state"], o["eol"]), ("note", "2027-04-08"))
+        o = self.models["Ask-10"]["regions"]["ap-south-1"][0]
+        self.assertEqual((o["state"], o["note"], o["eol"]), ("note", "Coming soon", None))
+
+    def test_heading_without_a_link_is_its_own_model(self):
+        # AWS gives retired models a plain heading; their rows must not land on the model above
+        self.assertIsNone(self.models["Retired-8"]["card"])
+        self.assertEqual(self.models["Retired-8"]["regions"]["us-east-1"][0]["state"], "yes")
+        self.assertEqual(self.models["Sunset-7"]["regions"]["us-east-1"][0]["state"], "no")
+
+    def test_heading_with_a_model_id(self):
+        self.assertEqual(self.models["Reel-9 (example.reel-9-v1:1)"]["card"], "model-card-example-reel-9.md")
+
+    def test_a_model_listed_twice_is_merged(self):
+        regions = self.models["Local Small-4"]["regions"]
+        self.assertEqual([regions[r][0]["state"] for r in ("ap-south-1", "ap-southeast-2")], ["yes", "yes"])
+        self.assertFalse(self.models["Local Small-4"]["stray"])
+
+    def test_merge_prefers_yes_over_text_over_no(self):
+        def o(state):
+            return [{"option": "Geo", "state": state}]
+        for old, new, want in (("no", "note", "note"), ("note", "no", "note"), ("note", "yes", "yes"), ("yes", "no", "yes")):
+            self.assertEqual(routes._merge(o(old), o(new))[0]["state"], want)
+
+    def test_second_table_under_one_heading_is_flagged(self):
+        self.assertTrue(self.models["Double-11"]["stray"])
+
+    def test_bold_lines_before_the_first_provider_are_not_models(self):
+        md = "# Page\n\n**Process for something**\n\n| **Region** | **Global** |\n| --- | --- |\n| ap-south-1 | ✓ |\n"
+        self.assertEqual(routes.parse_compat(md), [])
 
 
 class ParseCardGeos(unittest.TestCase):
@@ -71,8 +103,8 @@ class Survey(unittest.TestCase):
     def setUp(self):
         self.src = routes.DocsSource(folder=FIX)
 
-    def by_model(self, region):
-        return {r["model"]: r for r in routes.survey(region, self.src)}
+    def by_model(self, region, today="2026-12-02"):
+        return {r["model"]: r for r in routes.survey(region, self.src, today=today)}
 
     def test_mumbai_verdicts(self):
         r = self.by_model("ap-south-1")
@@ -84,9 +116,34 @@ class Survey(unittest.TestCase):
         self.assertEqual(r["Pan Asia-3"]["verdict"], "LEAVES INDIA")  # Geo tick, but the geography is Asia Pacific
         self.assertEqual(r["Pan Asia-3"]["geo"][0]["destinations"], ["ap-south-1", "ap-northeast-1", "ap-southeast-1"])
         self.assertEqual(r["Local Small-4"]["verdict"], "STAYS IN INDIA")
-        self.assertEqual(r["Old Timer-5"]["verdict"], "NOT OFFERED")
-        self.assertEqual(r["Old Timer-5"]["notes"], ["In-Region (bedrock-runtime): Legacy (EOL: 2026-11-26)"])
+        self.assertEqual(r["Old Timer-5"]["verdict"], "ENDED")
+        self.assertEqual(r["Old Timer-5"]["ended"], ["In-Region (bedrock-runtime): Legacy (EOL: 2026-11-26)"])
         self.assertEqual(r["No Card-6"]["verdict"], "CHECK GEO")  # card missing: never guess
+
+    def test_legacy_option_counts_until_its_end_date(self):
+        r = self.by_model("ap-south-1")["Sunset-7"]
+        self.assertEqual((r["verdict"], r["global"], r["legacy_until"]), ("LEAVES INDIA", True, "2027-04-08"))
+        self.assertEqual(routes.describe(r, "ap-south-1"), "global only  (legacy: ends 2027-04-08)")
+        self.assertEqual(self.by_model("ap-south-1", "2027-04-08")["Sunset-7"]["verdict"], "LEAVES INDIA")
+        self.assertEqual(self.by_model("ap-south-1", "2027-04-09")["Sunset-7"]["verdict"], "ENDED")
+        r = self.by_model("ap-south-1", "2026-11-01")["Old Timer-5"]
+        self.assertEqual((r["verdict"], r["legacy_until"]), ("STAYS IN INDIA", "2026-11-26"))
+
+    def test_retired_model(self):
+        r = self.by_model("ap-south-1")["Retired-8"]
+        self.assertEqual(r["verdict"], "ENDED")
+        self.assertIn("past its end-of-life date: In-Region (bedrock-runtime): EOL: 2026-07-30",
+                      routes.describe(r, "ap-south-1"))
+
+    def test_text_without_a_date_is_never_guessed(self):
+        r = self.by_model("ap-south-1")["Ask-10"]
+        self.assertEqual(r["verdict"], "CHECK NOTE")
+        self.assertEqual(routes.describe(r, "ap-south-1"), "read the page yourself: In-Region: Coming soon")
+
+    def test_two_tables_under_one_heading_is_never_called_safe(self):
+        r = self.by_model("ap-south-1")["Double-11"]
+        self.assertEqual(r["verdict"], "CHECK NOTE")
+        self.assertIn("two tables under one heading", routes.describe(r, "ap-south-1"))
 
     def test_hyderabad(self):
         r = self.by_model("ap-south-2")
@@ -109,15 +166,25 @@ class Survey(unittest.TestCase):
         self.assertEqual([r["model"] for r in rows], ["Desi Geo-2"])
 
     def test_render(self):
-        text = routes.render(routes.survey("ap-south-1", self.src), "ap-south-1")
+        rows = routes.survey("ap-south-1", self.src, today="2026-12-02")
+        text = routes.render(rows, "ap-south-1")
         lines = text.splitlines()
         self.assertTrue(lines[0].startswith("Amazon Bedrock models seen from ap-south-1 (Mumbai)"))
         self.assertTrue(lines[1].startswith("STAYS IN INDIA"))
         self.assertIn("Example Labs Wide-1", text)
         self.assertIn("global only", text)
-        self.assertNotIn("Old Timer-5", text)  # not offered: hidden unless --all
-        self.assertIn("Totals: stays in india 2, check geo 1, leaves india 2, not offered 1", text)
-        self.assertIn("Old Timer-5", routes.render(routes.survey("ap-south-1", self.src), "ap-south-1", True))
+        self.assertNotIn("Old Timer-5", text)  # past its end date: hidden unless --all
+        self.assertIn("Totals for 11 models with a row for ap-south-1 (Mumbai): stays in india 2, check geo 1, check note 2, "
+                      "leaves india 3, ended 2, not offered 1", text)
+        everything = routes.render(rows, "ap-south-1", True)
+        self.assertIn("ENDED           Other Example Corp Old Timer-5", everything)
+        self.assertIn("Totals for 11 models: ", everything)
+
+    def test_one_model_has_no_totals_line(self):
+        text = routes.render(routes.survey("ap-south-1", self.src, match="wide", today="2026-12-02"), "ap-south-1")
+        self.assertEqual(text.splitlines(), [
+            "Amazon Bedrock models seen from ap-south-1 (Mumbai), per AWS's Regional availability page",
+            "LEAVES INDIA    Example Labs Wide-1  global only"])
 
     def test_display_name_drops_repeated_provider(self):
         self.assertEqual(routes.display_name({"provider": "Amazon", "model": "Amazon Ergo-1.0"}), "Amazon Ergo-1.0")

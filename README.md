@@ -46,15 +46,23 @@ The full survey for Mumbai on 2 December 2026 (`python3 -m ergocheck routes`):
 | Verdict | Models | What it means |
 | --- | --- | --- |
 | STAYS IN INDIA | 48 | 41 run In-Region in Mumbai; 7 have an `in.` profile that routes only between Mumbai and Hyderabad (2 of those 7 can also run In-Region on the `bedrock-mantle` endpoint) |
-| LEAVES INDIA | 28 | 26 are Global only (Ergo among them); 2 use `apac.` profiles that reach Tokyo, Seoul, Osaka, Singapore and Sydney |
+| LEAVES INDIA | 30 | 28 are Global only (Ergo among them; 2 of the 28, Claude Opus 4.5 and Claude Sonnet 4.5, are legacy models with an end date); 2 use `apac.` profiles that reach Tokyo, Seoul, Osaka, Singapore and Sydney |
 | CHECK GEO | 1 | The availability page shows a Geo tick for Mumbai, but the model card has no route table for it |
-| NOT OFFERED | 4 | Listed, but with no option in Mumbai |
+| ENDED | 6 | Every option in Mumbai has passed its end-of-life date |
+| **Total** | **85** | Models that have a Mumbai row. The other models on the page are not offered there |
 
 The CHECK GEO row is Amazon Nova Micro: AWS's two pages disagree, so the tool says so instead of guessing. For
 anything you depend on, ask your own account with `profiles`.
 
-Options: `--region ap-south-2` (Hyderabad), `--model <text>` to filter, `--all` to include models not offered,
-`--json`, and `--docs-dir <folder>` to read saved copies of the pages instead of fetching them.
+Some cells hold a date instead of a tick, such as "EOL: 2027-04-08" (EOL means end of life). AWS's
+[model lifecycle page](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle.html) explains it: the model
+keeps working for customers who already use it until that date, and new customers can't start. So a date still to come
+counts as offered and is shown as legacy, and a date that has passed counts as ended. If a cell or table can't be read
+with confidence, the verdict is CHECK NOTE, never a guess.
+
+Options: `--region ap-south-2` (Hyderabad), `--model <text>` to filter, `--all` to list every model on the page,
+`--as-of 2026-12-02` to judge end dates as of another day, `--json`, and `--docs-dir <folder>` to read saved copies of
+the pages instead of fetching them.
 
 ## Ask Bedrock itself (`profiles`)
 
@@ -149,7 +157,7 @@ for one sequence. This is a memory floor, not a deployment plan: start from the 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -t .                       # 73 offline tests, no network
+python3 -m unittest discover -s tests -t .                       # 84 offline tests, no network
 ERGOCHECK_LIVE=1 python3 -m unittest tests.test_live -v           # + AWS docs and Hugging Face (free)
 ERGOCHECK_LIVE=1 ERGOCHECK_AWS_PROFILE=<name> python3 -m unittest tests.test_live -v   # + read-only AWS calls
 ERGOCHECK_PAID=1 ERGOCHECK_AWS_PROFILE=<name> python3 -m unittest tests.test_live -v   # + one short paid request

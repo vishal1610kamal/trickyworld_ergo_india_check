@@ -30,7 +30,7 @@ def _print_json(obj):
 
 def cmd_routes(args):
     source = routes.DocsSource(folder=args.docs_dir)
-    results = routes.survey(args.region, source, match=args.model)
+    results = routes.survey(args.region, source, match=args.model, today=args.as_of)
     if args.json:
         _print_json(results)
     else:
@@ -151,7 +151,8 @@ def build_parser():
     p.add_argument("--region", default="ap-south-1", help="Region to read the table for (default ap-south-1)")
     p.add_argument("--model", help="only models whose provider or name contains this text, e.g. ergo or kimi")
     p.add_argument("--docs-dir", help="read the availability page and model cards from saved .md copies here")
-    p.add_argument("--all", action="store_true", help="also list models with no option in that Region")
+    p.add_argument("--all", action="store_true", help="also list models with no option in that Region, or past their end date")
+    p.add_argument("--as-of", metavar="YYYY-MM-DD", help="judge end-of-life dates as of this day (default: today)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_routes)
 
